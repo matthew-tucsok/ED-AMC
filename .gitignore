@@ -1,0 +1,22 @@
+.venv/
+__pycache__/
+.pytest_cache/
+*.nbc
+*.nbi
+*.log
+# recordings, videos, backups, maps and scratch data stay on the PC
+output/
+*.db
+*.db-shm
+*.db-wal
+*.mp4
+*.mkv
+*.pkl
+*.json.gz
+# never commit keys or passwords
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+build/

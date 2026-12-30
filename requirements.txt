@@ -1,0 +1,10 @@
+numpy
+scipy
+numba
+opencv-python
+dxcam[winrt]
+comtypes
+PySide6_Essentials
+onnxruntime-directml
+# tests only
+pytest

@@ -1,0 +1,8 @@
+ED-AMC is unofficial. Use it at your own risk.
+
+It is a fan project. Frontier Developments did not make, check or approve it. ED-AMC looks at the screen and reads files the game writes for such programs. It sends no keys or clicks to the game, and does not change the game or read its memory. But Frontier alone decides what its rules allow, and what happens to an account. Read their rules and decide for yourself:
+https://www.frontier.co.uk/legal/frontier-code-of-conduct
+
+ED-AMC works only while it is connected to the map server and sends what you map. It asks for your agreement at the first start, and sends nothing before that.
+
+Does not work in VR. The game must run in borderless or windowed mode.

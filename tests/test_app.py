@@ -113,32 +113,36 @@ def test_ordinary_rocks_show_their_card_only_when_looked_at(qt, monkeypatch, mar
 def test_the_card_does_not_flicker_at_the_edge(qt, monkeypatch):
     from edmapper.camera import F
     at = lambda px: [rock(7, (px / F * 5000, 0, 5000), mats={"Gallite": 40.0})]
-    L = live_with(at(35)); m = draw.AIM
-    assert cards(monkeypatch, L) == [] and m == 30
-    for px, want in ((25, [7]), (32, [7]), (36, [7]), (40, []), (32, [])):
+    L = live_with(at(125))
+    assert cards(monkeypatch, L) == [] and config.DEFAULT["look_margin"] == 120
+    for px, want in ((110, [7]), (125, [7]), (145, [7]), (155, []), (125, [])):
         L.state["rocks"] = at(px)
         assert cards(monkeypatch, L) == want, px
 
 
 @pytest.mark.parametrize("marker", ("centre", "bracket"))
 @pytest.mark.parametrize("st", ("fresh", "mined"))
-def test_grey_only_on_the_rock_aimed_at(qt, monkeypatch, marker, st):
+def test_grey_marks_and_their_cards(qt, monkeypatch, marker, st):
     from edmapper.camera import F
     def poor(i, px, z=2000, r=80):
         return rock(i, (px / F * z, 0, z), r=r, mats={"Gallite": 40.0}, st=st)
     def n(R, **c):
         L = live_with(R); return cards(monkeypatch, L, marker=marker, **c), len(draw_only(L, marker=marker, **c))
-    edge = 80 / 2000 * F                                                                   # half the rock's width on the screen
     assert n([poor(1, 0)]) == ([1], 2)                                                     # its mark and its card
-    assert n([poor(1, edge - 4)]) == ([1], 2) and n([poor(1, edge + 4)]) == ([], 0)        # beside the rock: nothing at all
-    assert n([poor(1, 25, 9000)]) == ([1], 2) and n([poor(1, 35, 9000)]) == ([], 0)        # too far to be hit exactly
+    assert n([poor(1, 115)]) == ([1], 2) and n([poor(1, 125)]) == ([], 1)                  # well beside the middle: the mark alone
+    big = 400 / 2000 * F                                                                   # half the rock's width on the screen: a third more counts
+    assert n([poor(1, 1.3 * big, r=400)]) == ([1], 2) and n([poor(1, 1.4 * big, r=400)]) == ([], 1)
+    assert n([poor(1, 25, 9000)]) == ([1], 2) and n([poor(1, 125, 9000)]) == ([], 0)       # far away: no mark unless aimed at
+    assert n([poor(1, 300), rock(2, (300 / F * 1000, 0, 1000))]) == ([], 0) and n([poor(1, 300), rock(2, (0, 0, 1000))]) == ([], 1)      # behind another rock, beside it
+    assert n([poor(1, 0), rock(2, (0, 0, 200), r=240)])[0] == [1]                          # the ship cannot be inside a rock: that one is a mistake of the map
+    assert n([poor(1, 0, r=400), rock(2, (0, 0, 1000), r=30)])[0] == [1]                   # a pebble does not hide it
     assert n([poor(1, 0), rock(2, (10, 0, 1000))]) == ([], 0)                              # behind one that was never prospected
     assert n([poor(1, 0), rock(2, (200, 0, 1000))])[0] == [1]                              # that one is beside it
     assert n([poor(1, 0), rock(2, (0, 0, 3000))])[0] == [1] and n([poor(1, 0), rock(2, (0, 0, -500))])[0] == [1]      # behind it, behind the ship
     assert n([poor(1, 0), rock(2, (10, 0, 1960))])[0] == [1]                               # the same rock, mapped twice
     assert n([poor(1, 0), poor(2, 0, 1000)])[0] == [2]
     assert n([poor(1, 0, 1000, 20), rock(2, (60, 0, 1500), mats={"Platinum": 30.0})])[0] == [1, 2]
-    assert n([poor(1, 60, 1000, 20), rock(2, (60, 0, 1500), mats={"Platinum": 30.0})])[0] == [2]      # a poor one beside the aim does not take the card
+    assert n([poor(1, 140, 1000, 20), rock(2, (60, 0, 1500), mats={"Platinum": 30.0})])[0] == [2]
     assert n([poor(1, 500)], grey="always")[1] == 1 and n([poor(1, 500)], show="all")[1] == 1 and n([poor(1, 0)], show="none")[1] == 0
 
 

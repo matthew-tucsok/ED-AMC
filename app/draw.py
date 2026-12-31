@@ -12,7 +12,7 @@ BRIGHT = dict(Platinum=QColor("#ffffff"), Osmium=QColor("#35d6ff"))       # othe
 ROUTE = QColor("#ffb547")                                                  # as on the website
 FRESH, MINED, KNOWN, WARN, TEXT = QColor("#58f0a0"), QColor("#8d97a5"), QColor(120, 200, 255, 110), QColor("#ffb347"), QColor("#f2f6fa")
 BACK = QColor(6, 10, 16, 165)
-AIM = 30                              # pixels of a 2048 wide view: a small, far rock is aimed at when the middle of the view is this close to it
+CHECKED = 5000                        # m: up to here rocks that need no visit have their small grey mark
 CONTENT = dict(low=("LOW", QColor("#ff8a70")), medium=("MED", QColor("#ffd23c")), high=("HIGH", FRESH))      # how much a rock yields, as the prospector calls it
 
 
@@ -128,22 +128,35 @@ def judged(s, cfg):
     return t
 
 
+def hidden(V, I):
+    """For each of the rocks I: does another mapped rock stand in front of its middle?"""
+    d, r = np.maximum(V["dist"], 1), V["r"]
+    size = r / d * F
+    # nothing real is around the ship itself, whatever the map says; and a pebble hides nobody
+    B = np.flatnonzero(V["front"] & (d > 1.1 * r) & (size > 15))
+    out = np.zeros(len(I), bool)
+    for n, i in enumerate(I):
+        b = B[(d[B] < d[i] - r[i]) & (size[B] > .6 * size[i])]       # one in front ends before this one begins: a rock mapped twice does not hide itself
+        out[n] = np.any(np.hypot(*(V["uv"][b] - V["uv"][i]).T) < size[b])
+    return out
+
+
 def ahead(R, V, cfg, before=None):
     """Index of the rock the ship looks at, or None: the nearest prospected or mined one that covers the middle of the view or lies within look_margin of it.
     The one picked `before` (its id) is let go a little later, so that the card does not flicker at the edge.
-    A rock that is not worth a visit has to be aimed at: the middle of the view is on it, and no other mapped rock is in front of it there."""
+    A rock that is not worth a visit needs less: a third more than its size counts, for its place is not exact, but no other mapped rock may hide it."""
     if not len(R):
         return None
     J, only = judged(V["state"], cfg), cfg["grey"] == "aimed"
     dist = np.maximum(V["dist"], 1)
     size, off = V["r"] / dist * F, np.where(V["front"], np.hypot(*(V["uv"] - CENTER).T), np.inf)
     best, out = np.inf, None
+    size = np.where(J.spent, 1.35, 1) * size
     for i in np.flatnonzero(J.known & (off < 1.25 * np.maximum(cfg["look_margin"], size))).tolist():
         d, k = dist[i], 1.25 if R[i][0] == before else 1
         if off[i] >= max(cfg["look_margin"], size[i]) * k or d * (.95 if k > 1 else 1) >= best:
             continue
-        # one in front ends before this one begins: a rock mapped twice does not hide itself
-        if only and J.spent[i] and (off[i] >= max(AIM, size[i]) * k or np.any((off < size) & (dist < d - V["r"][i]))):
+        if only and J.spent[i] and hidden(V, [i])[0]:
             continue
         best, out = d * (.95 if k > 1 else 1), i
     return out
@@ -260,6 +273,13 @@ def bracket(p, x, y, r, col, width, dashed=False, cross=False):
         p.drawLine(QPointF(x - d, y - d), QPointF(x + d, y + d)); p.drawLine(QPointF(x - d, y + d), QPointF(x + d, y - d))
 
 
+def tick(p, x, y, s, col):
+    """Prospected, and nothing in it to come back for."""
+    p.setPen(Qt.NoPen); p.setBrush(QColor(0, 0, 0, min(150, col.alpha()))); p.drawEllipse(QPointF(x, y), s * 1.35, s * 1.35)
+    pen = QPen(col, s * .36); pen.setCapStyle(Qt.RoundCap); pen.setJoinStyle(Qt.RoundJoin)
+    p.setPen(pen); p.setBrush(Qt.NoBrush); p.drawPolyline(QPolygonF([QPointF(x - s * .7, y), QPointF(x - s * .15, y + s * .55), QPointF(x + s * .75, y - s * .55)]))
+
+
 def centre(p, x, y, s, col, shine=None, hollow=False, cross=False):
     """Mark of fixed size s on the middle of a rock: calmer than an outline, whose size is an estimate of its own.
     Hollow: place only roughly known. Cross: mined."""
@@ -306,7 +326,9 @@ def rocks(p, live, cfg, now, size, V=None):
         vis = V["front"] & (-size_ < u) & (u < 2048 + size_) & (-size_ < v) & (v < 790 + size_)
     show = vis & (J.known if not every else True)
     if cfg["grey"] == "aimed" and not every:
-        show &= ~J.spent
+        I = np.flatnonzero(show & J.spent)
+        show[I] = V["dist"][I] < CHECKED
+        I = I[show[I]]; show[I] = ~hidden(V, I)
     if look is not None:
         show[look] = vis[look]
     order = np.flatnonzero(show); order = order[np.argsort(V["dist"][order])].tolist()      # near rocks matter most: they get the first pick of label space
@@ -319,22 +341,26 @@ def rocks(p, live, cfg, now, size, V=None):
         u, v = (V["uv"][i] * k).tolist()
         r = size_[i] * k
         r = float(np.clip(r * 1.06, 9 * k, 0.6 * H_))
-        if cfg["grey"] == "aimed" and cfg["show"] != "all" and i != look and spent(q, cfg):
-            continue
         if pr or st == "mined":
             shine = J.shine[i]
             col = QColor(shine or MINED)
             if not shine and i != look:
-                col.setAlpha(150)
+                col.setAlpha(210)
+            t = float(np.clip(.09 * size_[i], 9, 20)) * k * cfg["label_scale"]          # a tick grows with its rock
             if small:
-                r = (12 if shine else 6.5 if i != look else 8) * k * cfg["label_scale"]
-                centre(p, u, v, r, col, shine, hollow=q[7], cross=st == "mined")
+                r = (12 if shine else 8 if i != look else 9.5) * k * cfg["label_scale"]
+                if shine or st == "mined":
+                    centre(p, u, v, r, col, shine, hollow=q[7], cross=st == "mined")
+                else:
+                    r = t; tick(p, u, v, r, col)
                 r *= 2                                   # the label keeps the same distance to the mark
             else:
                 if shine:
                     halo = QColor(shine); halo.setAlpha(100)
                     bracket(p, u, v, r, halo, 12 * k)
                 bracket(p, u, v, r, col, (4.2 if shine else 1.8) * k + .4, dashed=q[7], cross=st == "mined")
+                if not shine and st != "mined":
+                    tick(p, u, v, t, col)
             out.append(QRectF(u - r - 4, v - r - 4, 2 * r + 8, 2 * r + 8))
             if not shine and i != look:                  # only the mark, until the ship looks at it
                 continue

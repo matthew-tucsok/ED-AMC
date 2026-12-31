@@ -51,8 +51,8 @@ If another program already uses one of the keys above, ED-AMC adds Shift to it (
 
 * **Bright, always with a card:** a rock with enough of something you look for, or a core of it. What else is in it does not matter: the game lets you tell your limpets which minerals to ignore.
   Choose the minerals, and the least percentage of each, under **Minerals to look for** in the tray menu or on the map website; both use the same list. It begins with Platinum and Osmium, 30 % each.
-* **Grey: no need to go there again.** A rock you prospected and found poor (card: POOR), or one that is mined (a cross). To keep the view clear, grey ones appear only when the middle
-  of the view is on the rock and no other mapped rock is in front of it. `grey` in the settings file: `always` shows the marks all the time, as does Ctrl+Alt+A (all mapped rocks).
+* **Grey: no need to go there again.** A rock you prospected and found poor (a tick), or one that is mined (a cross). To keep the view clear, only those within 5 km that no other mapped rock hides are marked, and the card
+  (POOR, and what is in it) appears when you point at or close to the rock. `grey` in the settings file: `always` shows the marks at any distance, as does Ctrl+Alt+A (all mapped rocks).
 * A mined rock: after 3 hours (laser) or 6 days (cracked core) it counts as full again and gets its normal mark back. Hollow mark: only a rough position.
 * LOW, MED, HIGH: the material content the prospector reported (left out on poor rocks).
 * Badge: the best mineral of that rock. Metals are ingots, gems are gems, ices are drops. Dimmed: not enough of it, or not on your list.

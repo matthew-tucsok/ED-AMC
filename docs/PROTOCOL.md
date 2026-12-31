@@ -11,7 +11,7 @@ Like every web server, the map server sees your internet address while you are c
 ## Account
 
 `POST /v1/account` `{invite, app}` gives a random secret token. It lies in `account.json` in the settings folder, and every later message carries it. Whoever has the file can act as you.
-Every message also names the version of ED-AMC (`User-Agent: ED-AMC/4.1.0`). The server turns older versions than the newest one away with error 426, except for `GET /v1/account`, `GET /v1/account/data` and `DELETE /v1/account`: your data is yours with any version.
+Every message also names the version of ED-AMC (`User-Agent: ED-AMC/4.1.1`). The server turns older versions than the newest one away with error 426, except for `GET /v1/account`, `GET /v1/account/data` and `DELETE /v1/account`: your data is yours with any version.
 The server gives the account a random player ID such as `K7QM-2F9X`, which is not a secret, and knows no name and no e-mail.
 
 | Request | Does |

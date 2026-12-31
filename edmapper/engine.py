@@ -19,6 +19,7 @@ from .reloc import relocate
 from .sfm import Sfm
 from .solve import rot, seen_from
 from .tracks import Tracker
+from .turning import Turning
 
 KEY_DT = 0.3                  # s between looks at what the ship is working on
 REFILL = dict(laser=3 * 3600.0, core=6 * 86400.0)      # s after which a mined rock is full again, by a player's experience: laser-mined, core cracked
@@ -27,6 +28,7 @@ PATIENCE = 40.0               # s without known stars before the map is closed: 
 _POOL, _SKY, _PTS = ThreadPoolExecutor(3), ThreadPoolExecutor(1), ThreadPoolExecutor(1)
 FAR = 1e5                     # m: no beacon in a ring is further; right after the drop the marker still shows the distance from supercruise
 DEBRIS = 45.0                 # m: smaller ones are mostly fragments and pieces of others; on real return visits they were not there again
+BIGGEST = 600.0               # m, radius: no rock that two flights had measured was bigger than 547. What comes out bigger is taken for much farther than it is
 ACC = 25.0                    # m/s of velocity change per second to allow for
 
 
@@ -148,6 +150,8 @@ class Engine:
         self.cdir = self.cinfo = self.ccam = None      # beacon direction from the compass: ring frame, its information, camera frame
         self.compass_t, self.compass_n, self.ctrail = -1e9, 0, []
         self.beacon_name, self.limpet_name = hud.Name(hud.BEACON_NAME), hud.Name()
+        self.proven = False           # the run of readings agreed with the position for a while
+        self.chain, self.other_run = [], []        # distances to the beacon that go on from one another [(t, r, step, from the marker)]; those that contradict them
         self.sure_r, self.reach = None, 0.0      # distance to the beacon when the marker last confirmed it, and how far the ship can have gone since
         self.last_rng, self.fresh_rng = -1e9, False
         self.gauged = -1e9, 0.0       # last believed speed reading (time, m/s)
@@ -177,6 +181,7 @@ class Engine:
         self.solved = -1e9                               # when the photogrammetry last gave the position
         self.after = None             # the piece of this flight before this one, when the map had to be begun anew
         self.fresh, self.skies, self.ahead = None, 0, 0  # tracker for unknown sky, how often it was joined, frames lost while looking ahead
+        self.turning, self.told_w = Turning(spin_rate), False      # how the ring turns: our own measurement; the server has told a better one
         self.w, self.w_info = np.zeros(3), np.eye(3) / (0.7 * spin_rate if spin_rate else 2.5e-4) ** 2
         self.site = self.Q = None
         self.lone = None              # a place nobody has mapped before: dict(site, Q, names {our rock: its id on the server's map}), for the route from the website only
@@ -207,6 +212,7 @@ class Engine:
         self.good_t = -1e9            # last time the marker confirmed our position
         self.epoch = 0                # counts fresh starts of the position, so that late results of older solves are dropped
         self.seen_t = -1e9
+        self.steady, self.vague = None, 1e4
         self.lost_t, self.seen_lost, self.find_job, self.finds = None, [], None, 0      # since when; stars of the pictures since; search in the background; how many
         self.motion = None            # motion.Motion: what the controls do to the ship, if they can be read
         self.fix = None               # (t, attitude) when the stars were last recognised
@@ -303,6 +309,17 @@ class Engine:
         matched = self.tr.update(t, self.R, det)
         self.li, self.cp = li, cp
         self._gauge(t, sp)
+        if self.att_source == "stars" and not self.told_w:
+            self.turning.see(t, R, det, None if self.hud_speed is None else self.hud_speed < 1)
+            z = self.turning.result(t)
+            if z is not None and np.linalg.norm(z[0] - self.w) * max(t - self.t0, 120.0) > np.radians(.3):
+                if self.lock.acquire(blocking=False):    # not while the path is being worked out: the picture would wait for it
+                    try:
+                        self._set_spin(*z)
+                    finally:
+                        self.lock.release()
+                else:
+                    self.turning.asked = 0.0
         if self.posed is not None:
             dt = t - self.posed                          # includes any time the attitude was unknown
         self.posed = t
@@ -329,12 +346,17 @@ class Engine:
         R, z = self.ringR(t), self.rng if self.rng[0] is not None else None
         if self.raw is not None:
             bc, z = self.raw[0] or bc, self.raw[1] or z
+        sure = False
+        if self.steady is not None:
+            z, sure = (self.steady[0], 3 * self.steady[1]), bool(self.steady[2])
+        if z is not None and not sure and abs(z[0] - np.linalg.norm(self.C)) > 400:
+            z = None                                     # wait until it has said so for a while
         b = []
         if bc is not None:
             b.append((R @ rays([[bc.u, bc.v]])[0], np.eye(3) * (F / 2.5) ** 2))
         elif self.cdir is not None:
             b.append((self.cdir, self.cinfo * 0.4))
-        k = dict(t=t, R=R, det=det, bearing=b, distance=None if z is None else (z[0], z[1] / 3 + 1 + 0.002 * z[0]), C=self.C, sd=self.vague, night=self.night, limpet=self.far)
+        k = dict(t=t, R=R, det=det, bearing=b, distance=None if z is None else (z[0], z[1] / 3 + 1 + 0.002 * z[0], sure), C=self.C, sd=self.vague, night=self.night, limpet=self.far)
         if pts is not None:
             k["points"], self.key = pts, k
         else:
@@ -605,7 +627,12 @@ class Engine:
         if sd > 250 or n < 150:
             return bc, pr
         if pr is not None and abs(pr[0] - n) > 40 + 4 * sd + pr[1]:
-            pr = None                                    # misread, or another target
+            z = self.steady
+            if z is not None and z[2] and abs(pr[0] - z[0]) < 20 + pr[1]:      # it keeps saying so: we are wrong, not the panel
+                u, e = x / n, abs(z[0] - n)
+                self.S = self.S.copy(); self.S[:3, :3] += np.outer(u, u) * e * e
+            else:
+                pr = None                                # misread, or another target
         if bc is not None:
             b = rays([[bc.u, bc.v]])[0] @ R.T
             off = np.arccos(np.clip(b @ (-x / n), -1, 1))
@@ -618,6 +645,77 @@ class Engine:
         self.other_target = max(self.other_target - 1, 0)
         return bc, pr
 
+    def _follow_run(self, t, r, step, marker):
+        """Readings of the beacon's distance, one after the other. The ship can only fly so fast, so a true one goes on from the last. A misread
+        one stands alone, or a few of them agree for a moment. The others take over when they have gone on for longer than the run was silent."""
+        v, h = 40 + 1.3 * max(self.hud_speed or 0, float(np.linalg.norm(self.V)) if self.C is not None else 0), self.hud_speed
+        far = lambda a: 8 + 1.4 * max(h, a[4]) if h is not None and a[4] is not None else v      # by the gauge, then and now: a limpet's distance changes though the ship stands still
+        on = lambda a: bool(a) and (abs(r - a[-1][1]) < 15 + step + a[-1][2] + far(a[-1]) * (t - a[-1][0]) and t - a[-1][0] < 6 or abs(r - a[-1][1]) < 20 + step)
+        q = (t, r, step, marker, h)
+        if not self.chain or on(self.chain):
+            self.chain, self.other_run = [a for a in self.chain if t - a[0] < 8] + [q], []
+            return
+        self.other_run = [a for a in self.other_run if t - a[0] < 8] + [q] if on(self.other_run) else [q]
+        o = self.other_run
+        if len(o) >= 3 and o[-1][0] - o[0][0] > min(max(t - self.chain[-1][0], .5), 3.0) * .8:
+            self.chain, self.other_run, self.proven = o, [], False
+
+    def _run_now(self, t):
+        """(distance now, its error, sure, how fast it grows) by the run of readings, or None. sure: it may move the ship. That is so when the
+        run goes back to a time at which it agreed with the position. A new one needs a second for a small correction; for hundreds of metres
+        three seconds of the panel's small print, or one of the marker."""
+        a = [q for q in self.chain if t - q[0] < 1.6]
+        if self.proven and a and a[-1][0] == t and len(a) < 3:        # readings are scarce, but this one goes on from what was right
+            return a[-1][1], a[-1][2] / 3 + 8, True, None
+        if len(a) < 3 or t - a[-1][0] > .5:
+            return None
+        s, r = np.array([q[0] for q in a]) - t, np.array([q[1] for q in a])
+        i, j = np.triu_indices(len(a), 1); ok = s[j] - s[i] > .1
+        if not ok.any():
+            return None
+        k = float(np.median((r[j] - r[i])[ok] / (s[j] - s[i])[ok]))
+        k = float(np.clip(k, -800, 800)); c = float(np.median(r - k * s))
+        e = float(np.median(np.abs(r - c - k * s)))
+        span, step = a[-1][0] - self.chain[0][0], max(q[2] for q in a)
+        off = 0.0 if self.C is None else abs(c - np.linalg.norm(self.C))
+        if span > 1.5 and off < 40 + step + 2 * min(self.vague, 40):
+            self.proven = True
+        sure = self.proven or span > .7 and (off < 400 or span > (1.0 if all(q[3] for q in a) else 3.0) and len(self.chain) >= 6)
+        return c, step / 3 + 2 + e + 5 * -s[-1], sure, k if s[-1] - s[0] > .5 else None
+
+    def _by_run(self):
+        """The calculated path comes late and goes on from there by an old speed: the beacon's own distance knows better by now."""
+        z = self.steady
+        if z is None or not z[2] or self.C is None:
+            return
+        n = np.linalg.norm(self.C); u = self.C / max(n, 1)
+        H, y, Q = [np.r_[u, 0, 0, 0]], [z[0] - n], [(z[1] + 6) ** 2]
+        if z[3] is not None:
+            H.append(np.r_[0, 0, 0, u]); y.append(z[3] - self.V @ u); Q.append((10 + z[1]) ** 2)
+        H = np.array(H); P = self.S.copy()
+        P[:3, :3] += np.outer(u, u) * max(y[0] ** 2 - Q[0], 0)
+        K = P @ H.T @ np.linalg.inv(H @ P @ H.T + np.diag(Q)); d = K @ np.array(y)
+        self.C, self.V, P = self.C + d[:3], self.V + d[3:], P - K @ H @ P
+        self.S = (P + P.T) / 2; self.P = self.S[:3, :3]
+
+    def _misread(self, r, dt):
+        """The panel's small 3 and 8 are easily mixed up. The distance that was probably meant, if only that fits what is expected."""
+        if self.C is None:
+            return r
+        a = self.chain[-1] if self.chain and self.t - self.chain[-1][0] < 4 and len(self.chain) > 2 else None
+        if a is not None:                                # it goes on from the last ones
+            x, tol = a[1], 15 + a[2] + (40 + 1.3 * max(self.hud_speed or 0, float(np.linalg.norm(self.V)))) * (self.t - a[0])
+            if abs(r - x) < tol:
+                return r
+        else:
+            x = float(np.linalg.norm(self.C + self.V * dt)); tol = 60 + .02 * x + 2 * min(self.vague, 100)
+        if abs(r - x) < 3 * tol:
+            return r
+        d, unit = (f"{r / 1000:.2f}", 1000.0) if r >= 1000 else (str(int(r)), 1.0)
+        c = [float(d[:i] + {"3": "8", "8": "3"}[z] + d[i + 1:]) * unit for i, z in enumerate(d) if z in "38"]
+        c = [q for q in c if abs(q - x) < tol]
+        return c[0] if len(c) == 1 else r
+
     def _read_compass(self, t, dt, R, bc, pr):
         """The compass keeps showing the navigation target, in every direction, also while a ship or a limpet is targeted: a coarse
         direction to the beacon all the time. The panel shows the distance of whatever is targeted, so its name decides whose it is."""
@@ -627,6 +725,8 @@ class Engine:
             bc = replace(bc, range_m=None)
         if pr is not None and pr[0] > FAR:
             pr = None
+        if pr is not None:
+            pr = (self._misread(pr[0], dt), *pr[1:])
         if self.cp is not None:
             self.compass_t, self.compass_n = t, self.compass_n + 1
         if self.cp is not None and self.cp[5] and self.target_ok is not False:
@@ -679,6 +779,9 @@ class Engine:
             self.raw = bc, (r, bc.range_step) if r is not None else pr[:2] if self.sure_name else None
         elif self.sure_name:
             self.raw = None, pr[:2]
+        if self.raw is not None and self.raw[1] is not None:
+            self._follow_run(t, *self.raw[1], r is not None)
+        self.steady = self._run_now(t)
         if self.cdir is not None and r is None and pr is not None and self.sure_name and self.C is not None:
             self._confirm(dt, R, pr[0], self.cdir, pr[1], 0.03)
         return bc, pr
@@ -692,7 +795,7 @@ class Engine:
         me, was = str(int(sp[0])), str(int(v0))
         if t - t0 < 8 and v0 >= 60 and len(was) > len(me) and sp[0] < 0.5 * v0 and abs(sp[0] - v0) > 20 and (was.startswith(me) or me == "1"):
             return                                       # a 1 out of 112: the other digits were not seen. A ship that slows down shows other numbers first
-        self.speeds = [a for a in self.speeds if t - a[0] < 1.2] + [(t, sp[0])]
+        self.speeds = [a for a in self.speeds if t - a[0] < 1.2 or len(self.speeds) < 5 and t - a[0] < 2.2] + [(t, sp[0])]      # pictures may be scarce
         near = [abs(a[1] - sp[0]) < 15 + 90 * (t - a[0]) for a in self.speeds[:-1]]
         cut = any(len(str(int(a[1]))) > len(me) and str(int(a[1])).startswith(me) for a in self.speeds[:-1])
         if len(near) >= 2 and sum(near) >= (0.9 if cut else 0.6) * len(near) and sp[0] < 1000:
@@ -798,7 +901,7 @@ class Engine:
             self.ctrail = trail
         else:
             self.trail = trail
-        if len(trail) < (8 if coarse else 5) or t - trail[0][0] < (1.0 if coarse else 0.5):
+        if len(trail) < (5 if coarse else 4) or t - trail[0][0] < (1.0 if coarse else 0.5):
             return
         s = np.array([a[0] - t for a in trail])
         P = -np.array([a[1] * a[2] for a in trail])
@@ -807,7 +910,7 @@ class Engine:
         k = np.median((r[j] - r[i]) / (s[j] - s[i]))     # a line through the readings that a few misread ones cannot bend
         c = np.median(r - k * s)
         ok = np.abs(r - c - k * s) < 12 + 0.6 * step + 0.006 * c
-        if ok.sum() < max(5, 0.7 * len(s)) or not ok[-1] or abs(k) > 800:
+        if ok.sum() < max(4, 0.7 * len(s)) or not ok[-1] or abs(k) > 800:
             return
         q = np.linalg.lstsq(np.c_[np.ones(ok.sum()), s[ok]], P[ok], rcond=None)[0]
         if self.C is None:
@@ -823,6 +926,8 @@ class Engine:
             return
         if self.target_ok is None and (sd < 250 and off > 400 or self.n_links >= 4):
             return                                       # may be another target; without the game's word we cannot tell
+        if coarse and off >= 400 and not (self.steady is not None and self.steady[2]):
+            return                                       # so far off by the small print: wait until it has said so for a while
         if coarse and off < 400:                         # the map is worth keeping: loosen everything and let the readings pull it in
             self.S = self.S + np.diag([(0.5 * off) ** 2] * 3 + [0.0] * 3)
             self.ctrail, self.nudges = [], getattr(self, "nudges", 0) + 1
@@ -860,7 +965,7 @@ class Engine:
             self.reads = [a for a in getattr(self, "reads", []) if t - a[0] < 1.0] + [(t, pr[0])]
             agree = sum(abs(a[1] - pr[0]) < 25 + (175 + 1.2 * (self.hud_speed or np.linalg.norm(self.V))) * (t - a[0]) for a in self.reads[:-1])
             if rng == pr[0] and (bc is None or bc.range_m is None):
-                if agree < 2 or agree < 0.6 * (len(self.reads) - 1):
+                if not (self.steady is not None and abs(self.steady[0] - pr[0]) < 20 + pr[1]) and (agree < 2 or agree < 0.6 * (len(self.reads) - 1)):
                     rng = step = None
                 else:
                     step = max(step, 25.0)
@@ -886,8 +991,11 @@ class Engine:
         S = G @ self.S @ G.T + N
         x = self.C + self.V * dt
         if self.gap is not None:                         # the ship stood still when the sky was lost
-            if rng is not None or t - self.gap[0] > PATIENCE:
+            if t - self.gap[0] > PATIENCE or rng is not None and abs(np.linalg.norm(self.gap[1]) - rng) > 15 + step:
                 self.gap = None
+            elif rng is not None and self.hud_speed is None:      # as far from the beacon as before: it has not moved
+                x, S = self.gap[1].copy(), self.gap[2] + np.diag([10.0 ** 2] * 3 + [9.0] * 3)
+                self.V = np.zeros(3)
             elif self.hud_speed is not None:
                 if self.hud_speed < 5:                   # and stands still now: it has not gone anywhere
                     x, S = self.gap[1].copy(), self.gap[2] + np.diag([(5 + 1.0 * (t - self.gap[0])) ** 2] * 3 + [4.0] * 3)
@@ -1187,7 +1295,7 @@ class Engine:
             marks = []
             for i, j in found.items():
                 q, r = rocks[i], float(det["r"][j])
-                if q.solves > 1 and not q.gone and r > 14:
+                if q.solves > 1 and not q.gone and r > 14 and q.radius > DEBRIS:
                     marks.append((i, q.X, np.linalg.inv(q.spread() + 25 * np.eye(3)) * .3, R @ rays([[det["u"][j], det["v"][j]]])[0], (3 + .15 * r) / F))
             if not sf.add(t, R, ids, uv, p["way"], p["bearing"], p["distance"], marks, (p["C"], p["sd"], p.get("still")), p["limpet"]):
                 return None
@@ -1228,8 +1336,11 @@ class Engine:
             pass
         elif old is not None and self.C is not None and not self.moved:        # the live position goes on from the calculated one
             age, V = self.t - p["t"], self.V if s["V"] is None else s["V"] + self.V - old[2]
-            self.C = s["C"] + self.way - old[1] + (V - self.V) * age
-            self.V = V
+            C = s["C"] + self.way - old[1] + (V - self.V) * age
+            if self.proven and self.chain and self.t - self.chain[-1][0] < 2.0 and np.linalg.norm(C) > 200:
+                u, v = C / np.linalg.norm(C), self.C / max(np.linalg.norm(self.C), 1)       # how far away it is, the beacon has told more lately
+                C, V = u * np.linalg.norm(self.C), V + u * (self.V @ v - V @ u)
+            self.C, self.V = C, V
             if self.still is not None and self.t - self.last_rng > 0.3:
                 e = self.C - self.still[0]
                 n, lim = np.linalg.norm(e), 1.5 + self.still[1]
@@ -1239,6 +1350,7 @@ class Engine:
             self.S[:3, :3] = s["cov"] + np.eye(3) * (2 + 10 * age) ** 2
             self.S[3:, 3:] = np.eye(3) * (6 + ACC * age) ** 2
             self.P, self.solved = self.S[:3, :3], p["t"]
+            self._by_run()
         for X, r, P, rel, mem in s["new"]:
             q = Rock(X, r, 1, p["t"], solves=1, trust=.3 if rel > .2 else .8, born=p["t"], when=p["t"])
             q.place(X, P, mem)
@@ -1347,10 +1459,17 @@ class Engine:
         """The owner had to begin a new piece of map at the same place."""
         self.after = old.visit
 
+    def _junk(self, q):
+        """Fragments and limpets, and rocks whose distance never became clear before they left the view. An hour of mining leaves thousands of
+        them: they slow everything down, and what else is mapped gets mixed up with them."""
+        if q.stand_in or q.spot is not None or q.stored:
+            return False
+        return self.t - q.seen > (15 if q.radius < DEBRIS else 20 if q.sd > 800 or q.radius > BIGGEST else 45 if not q.solid else np.inf)
+
     def _not_there(self):
         """Rocks that did not show up where they should be."""
         for i, q in list(self.rocks.items()):
-            if q.trust < chart.GONE and q.db is None and not q.prospects and not q.mined:
+            if q.db is None and not q.prospects and not q.mined and (q.trust < chart.GONE or self._junk(q)):
                 del self.rocks[i]
             else:
                 q.gone = q.trust < chart.GONE or q.gone and q.trust < 0
@@ -1491,6 +1610,7 @@ class Engine:
                 self._forget()
             return
         w = np.array(ans["w"], float)
+        self.told_w = self.told_w or bool(w.any())
         if w.any() and (not self.w.any() or np.linalg.norm(w - self.w) * max(self.t - self.t0, 600.0) > np.radians(.1)):
             self._set_spin(w, np.array(ans["w_info"], float).reshape(3, 3))
         self.Q, self.site, self.fitted, new = np.array(ans["Q"], float).reshape(3, 3), ans["site"]["uid"], bool(ans.get("fitted")), "rocks" in ans

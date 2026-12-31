@@ -321,7 +321,8 @@ class Sfm:
     def _check(self, t, C, distance):
         """A distance to the beacon that does not fit is a misreading, unless it keeps coming: then the ship has drifted, and with it
         all that was mapped on the way (`jump`: by how much, since when). Returns the distance if it can be used."""
-        r, rs = distance
+        r, rs, *sure = distance
+        distance = r, rs
         n = max(np.linalg.norm(C), 1)
         h, e = C / n, n - r
         fine = 10 + 3 * rs + 0.01 * r
@@ -329,8 +330,8 @@ class Sfm:
         if abs(e) < fine:
             self.off, self.agreed, self.drift = [], t, 0.3 * self.drift
             return distance
-        near = [a[1] for a in self.off if abs(a[1] - e) < 8 + 2 * rs + 0.3 * abs(e)]
-        if len(near) >= 3 and len(near) > 0.6 * len(self.off):
+        near = [e] if any(sure) else [a[1] for a in self.off if abs(a[1] - e) < 8 + 2 * rs + 0.3 * abs(e)]
+        if any(sure) or len(near) >= 3 and len(near) > 0.6 * len(self.off):
             D = -h * float(np.median(near))
             self.shift(D)
             self.prior = self.prior and (self.prior[0], np.linalg.inv(np.linalg.inv(self.prior[1]) + np.eye(3) * (0.3 * abs(e)) ** 2))
@@ -368,7 +369,7 @@ class Sfm:
             self.prior = (C.copy(), np.eye(3) / 100.0 ** 2)
         else:
             C = self.expect(t, way)
-        self.jump = None
+        self.jump, distance = None, distance if self.C is not None or distance is None else distance[:2]
         self.drift += self.DRIFT * float(np.linalg.norm(C - self.C)) if self.C is not None else 0.0
         if self.C is not None:
             bearing = self._sight(t, C, bearing)

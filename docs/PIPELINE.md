@@ -87,17 +87,21 @@ two exactly. A single picture shares too few stars for this, two maps share many
 
 *Looking away.* A look at a side panel turns the camera, not the ship, and hides stars, gauge and compass. The heading then follows the controls alone ("looking away - heading kept"). If the gauge showed
 a standstill and throttle and thrusters have not been touched since (only the axes bound in the game count; an unused slider may flutter), position and heading are locked for as long as the look takes
-("parked"). Replayed on the flight of 23 December: every look from a standstill stayed locked, the longest 36 s. The tight hold is for standstill only; used in flight as well it kept wrong headings alive.
+("parked"). The same place is kept if the gauge could not be read but the beacon is as far away as before the look. Replayed on the flight of 23 December: every look from a standstill stayed locked, the longest 36 s. The tight hold is for standstill only; used in flight as well it kept wrong headings alive.
 
 *A poor start.* If fewer than 15 stars were learnt before the ship turned to new sky, there is nothing to join, and the second tracker's stars become the map of the sky.
 
 *Standing still.* While the speed gauge shows next to nothing, the position stays, and only the beacon may correct it. Otherwise a mined rock that fills the view and turns looks like a ship flying past it.
 
 **3. Beacon and range (`hud.py`).** The marker on screen gives direction and distance. When it is out of view, the target panel at the lower left still shows the
-distance. A panel reading counts only if its neighbours in time agree. If another target is selected, both are ignored;
+distance. If another target is selected, both are ignored;
 `Status.json` says what is targeted. Distances in Ls or Mm are rejected. The ship's speed beside the scanner is read too: it corrects the length of the velocity, not its direction.
 Cut-off digits (1 for 118) are recognised by the readings before and ignored. While the beacon is in view and contradicts the calculated path, the ship stays where the beacon says; if that lasts, the path and what was
 mapped along it lately move over. Recognising the position from a pattern of rocks is refused more than 5 standard errors from where the ship can be.
+
+*Distances that go on from one another* (`Engine._follow_run`). Some readings are wrong, and several in a row can show the same wrong number. The ship can only fly so fast, so true readings form a chain in which each goes on from the last.
+Readings off the chain are ignored, unless they form one of their own that lasts longer. A chain that has agreed with the position for 1.5 s is trusted: it corrects distance and speed at once, also after a late result of the path calculation.
+A new chain that contradicts the position by hundreds of metres must last 1 s (marker) or 3 s (panel) before the ship moves there. The panel's 3 and 8 look alike; if a reading fits only with the two exchanged, it is exchanged.
 
 **4. Compass (`compass.py`).** The small orange compass beside the scanner points at the beacon whichever way the ship faces, to about 1 degree. With the distance from the
 target panel that gives a position while the beacon is out of view.
@@ -118,6 +122,11 @@ Between two results a filter (`engine.py`, `_pose`) carries the position on for 
 * *Trust:* a rock gains trust when it shows up where it should and loses it when open sky is there instead. Without trust it is dropped, or marked gone if it was stored.
 * *Stored rocks* stay near the place an earlier visit gave them. An outline far from there belongs to a neighbour.
 * *Pieces:* two rocks cannot be in the same place, so entries that overlap are joined, if their errors are small enough to tell. Rocks under 45 m are not stored: most are fragments of others.
+
+* *What is forgotten:* fragments, limpets and rocks whose distance never became clear are dropped 15-45 s after they were last seen, unless they were prospected, mined or stored. An hour of mining would otherwise
+  leave thousands of them, which slow the mapper down and get mixed up with real rocks. Rocks of more than 600 m radius count as such too: the biggest one that two flights have measured has 547 m.
+* *The turning of the ring (`turning.py`).* The field turns against the stars by about a degree a minute, so without a correction marks slip off their rocks. The journal gives the speed of the turning, not its axis. At a
+  known site the server tells it. At a new one it is measured whenever the ship stands still, from the common drift of all rocks in view, and the map is then turned to match.
 
 **7. The shared map (`link.py`, `Engine.snapshot`, `Engine.align_absorb`).** Every few seconds the state of the flight goes to the map server: rocks, contents, minings, the outlines of up to 60 moments and some stars
 ([PROTOCOL.md](PROTOCOL.md)). The server recognises the place from them, works out how this flight's frame lies in the site's, and answers with that rotation, the ring's spin and the rocks known there.
@@ -159,6 +168,17 @@ Averages over 18 slightly different replays, because single ones differ by luck.
 Live path (the app's own code, pictures at their real pace) on a Ryzen 5800X and RTX 3060 Ti: 10 pictures a second, 95 ms per picture (95 % under 160 ms),
 2.2 processor cores, return visit recognised after 82 s, no errors. Earlier measurements: 150 MB of video memory, overlay 45-58 frames per second.
 
+Tracking on a flight of 4 minutes at a hotspot nobody had mapped before (31 December 2026), replayed with the version flown (4.1.1) and with 4.1.2. The rate is what the mapper reached beside the running game.
+
+| Distance to the beacon, error at 2.4 pictures a second | 4.1.1 | 4.1.2 |
+|---|---|---|
+| median | 6 m | 1 m |
+| nine in ten below | 52 m | 6 m |
+| 97 in 100 below | 126 m | 19 m |
+| worst | 675 m | 87 m |
+
+The rules were adjusted on this flight. On three stretches of two other flights at a RES the errors were the same or smaller.
+
 Six simulated pairs of visits three hours apart (true positions known): all recognised, stored rocks a median of 25-32 m off, 11 of 12 prospected rocks within 37 m, one a rough guess.
 
 ## What has not been shown
@@ -166,12 +186,12 @@ Six simulated pairs of visits three hours apart (true positions known): all reco
 * **The current version in the game.** Everything above comes from recordings and simulation. The effect on the game's frame rate has not been measured.
 * **Mining.** Nothing was mined in the recorded flights; those rules are tested in simulation only.
 * **Other places, ships and settings.** One ring, two cockpits, night vision on, one field of view. The field of view is read from the game's settings, but only 60 has been tried.
-* **Hotspots.** The map needs a fixed point with a distance on screen. A RES beacon is one; a hotspot's marker has not been tried.
+* **Hotspots.** A hotspot's marker serves as the fixed point like a RES beacon. This has been used in one ring so far.
 * **Flying without night vision.** Rocks are found by the green tint it gives them. Without it the mapper warns on the overlay and maps nothing.
 * **Two real players at one place.** The server has only seen simulated ones, and one real flight against an older map of the same player.
 
 Known weak spots: claimed errors are too small for about one rock in five. Flying straight at a rock gives little to measure distance by, until a limpet lands on it.
-A rock may lose its place in the picture when the ship turns fast and pictures are dropped. The panel's distance is sometimes misread (505 m as 55).
+A rock may lose its place in the picture when the ship turns fast and pictures are dropped. The ship's direction from the beacon is less certain than its distance: after minutes without the marker in view it was 60-150 m off sideways.
 
 Tried and left out: distance from the growth of the outline (right on average, but only to 20-30 %, no gain); matching rocks by texture corners; laying one map over the other to recognise a place.
 

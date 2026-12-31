@@ -17,6 +17,7 @@ def publish(E, extra):
     s = dict(extra)
     if E is None:
         return s
+    from edmapper.engine import BIGGEST, DEBRIS
     now = E.t or time.time()
     s.update(night=E.night, status=E.status, att=E.att_source, t=E.t, t0=E.t0, w=E.w, R=E.R, C=E.C, V=E.V, sd=float(getattr(E, "vague", 1e4)), site=E.label or E.site_name, new=E.lone is not None, body=E.body,
              recognised=E.Q is not None and getattr(E, "match", None) is not None, place=E.site, Q=E.Q, dR=E.star.dR, target=E.other_target > 10,
@@ -30,6 +31,8 @@ def publish(E, extra):
     for i, r in E.rocks.items():
         if not (r.visible or r.prospects or r.mined) or r.gone:
             continue
+        if not (r.prospects or r.mined or r.stored) and (not DEBRIS <= r.radius <= BIGGEST or r.sd > (600 if now - r.seen < 5 else 300)):
+            continue                                     # fragments, and rocks at a guessed distance: they would not stay on their marks
         st, age = r.state(now)
         m = r.mined[0] if r.mined else None
         rk.append((i, r.X, r.radius, st, age, r.prospects[0] if r.prospects else None, 0 if m is None else m["tons"], r.stand_in, r.visible, r.stored, r.sure, r.db or names.get(i)))

@@ -24,7 +24,7 @@ def parse_prospect(e):
     m = {names.mineral(x["Name"], x.get("Name_Localised")): round(x["Proportion"], 5) for x in e.get("Materials", [])}
     c = e.get("Content", "").rstrip(";").rpartition("_")[2]                   # "$AsteroidMaterialContent_Low;": the same in every language
     return dict(t=stamp(e), materials=m, content=c if c in ("Low", "Medium", "High") else e.get("Content_Localised", "").replace("Material Content: ", ""),
-                core=names.mineral(e["MotherlodeMaterial"], e.get("MotherlodeMaterial_Localised")) if e.get("MotherlodeMaterial") else None, remaining=e.get("Remaining", 100.0), confidence=0.0)
+                core=names.mineral(e["MotherlodeMaterial"], e.get("MotherlodeMaterial_Localised")) if e.get("MotherlodeMaterial") else None, remaining=max(e.get("Remaining", 100.0), 0.0), confidence=0.0)
 
 
 class Journal:

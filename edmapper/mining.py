@@ -12,6 +12,7 @@ from .solve import seen_from
 
 LIMPET_SPEED = 200.0            # m/s, only used to choose between two limpets in flight and for unmapped rocks
 FLIGHT = (1.5, 32.0)            # s
+REACH, USUAL = 250.0, 110.0     # m/s from launch to result: more than any limpet did (40-206 on 24 rocks whose place was well known), and what they do on average
 LATE = 15.0                     # s after the result in which the limpet may still show where it landed
 SMALL = 45.0                    # m
 WORK_RANGE = 900.0              # m from the surface: mining lasers reach 500 m, collectors make you hang back a little
@@ -21,6 +22,7 @@ class Ledger:
     def __init__(self, engine):
         self.e = engine
         self.launches, self.pending = [], []
+        self.sent = []                        # the last launches, also those whose result is in
         self.landing, self.fired = [], -1e9       # results waiting for a look at the landed limpet; last launch
         self.unsure, self.away = [], []       # results placed by aim only (launch time, result); (t, ship, distance to the targeted limpet)
         self.near = []                        # (t, rock id, weight): rocks within working range, by how plausible each is
@@ -34,7 +36,7 @@ class Ledger:
         """Feed one journal event."""
         k = ev.get("event")
         if k == "LaunchDrone" and ev.get("Type") == "Prospector":
-            self.launches.append(stamp(ev)); self.fired, self.stuck = stamp(ev), False
+            self.launches.append(stamp(ev)); self.sent = self.sent[-9:] + [stamp(ev)]; self.fired, self.stuck = stamp(ev), False
             self.e.anchor = None                         # the panel shows the new limpet from now on
         elif k == "ProspectedAsteroid":
             self.landing.append(parse_prospect(ev)); self.fired, self.stuck = max(self.fired, stamp(ev)), True
@@ -55,7 +57,7 @@ class Ledger:
             if not force and e.limpets and e.t - r["t"] < 5 and r["t"] - 12 < e.limpets[-1][0]:
                 continue                                 # give it time to settle: it may still be flying when the result comes in
             self.landing.remove(r)
-            A = [a for a in e.limpets if r["t"] - 1.2 <= a[0] <= r["t"] + 9]
+            A = [a for a in e.limpets if r["t"] - 1.2 <= a[0] <= r["t"] + 9 and self._reached(r, a[1])]
             still = [a for a in A if a[0] > r["t"] - 0.3 and any(0.25 < abs(b[0] - a[0]) < 2.5 and np.linalg.norm(b[1] - a[1]) < 45 * abs(b[0] - a[0]) + 8 for b in A)]
             L = still[:1] or [a for a in A if a[0] < r["t"] + 2.5][-1:]
             if L:
@@ -69,7 +71,7 @@ class Ledger:
                 self.result(r)
         for u in self.unsure[:]:                         # the limpet is often targeted, or comes into view, a few seconds after the result
             t0, r = u
-            A = [a for a in e.limpets if r["t"] - 0.3 <= a[0] <= r["t"] + LATE]
+            A = [a for a in e.limpets if r["t"] - 0.3 <= a[0] <= r["t"] + LATE and self._reached(r, a[1])]
             if A and (A[-1][0] - A[0][0] > 0.4 or force):
                 self.unsure.remove(u)
                 self._take_back(r)
@@ -79,6 +81,29 @@ class Ledger:
             elif e.t - r["t"] > LATE or force:
                 self.unsure.remove(u)
                 self._by_distance(t0, r)
+
+    def _reached(self, r, P):
+        """Can the limpet of result r have come as far as P? If not, its distance on the panel was misread, or it is another one's."""
+        L = [t for t in self.sent if FLIGHT[0] <= r["t"] - t + 1 and r["t"] - t <= FLIGHT[1]]
+        C = self._shots(min(L)) if L else None
+        return not C or np.linalg.norm(P - C[len(C) // 2][2]) < REACH * (r["t"] - min(L) + 1) + 300
+
+    def _bring_near(self, q, t, r):
+        """The ship pointed at rock q when it sent a limpet at time t, but the limpet cannot have come that far: the rock is nearer than the map says, and smaller. Only its direction was known."""
+        L = self._shots(t)
+        if not L:
+            return
+        C = L[len(L) // 2][2]
+        v, T = q.X - C, r["t"] - t + 1
+        n = np.linalg.norm(v)
+        a = min(q.radius / max(n, 1), 0.9)               # as wide as it looks
+        if n * (1 - a) <= REACH * T + 200:
+            return
+        far = float(np.clip(USUAL * T / (1 - a), 150, 600 / a))
+        d = v / n; along = np.outer(d, d)
+        with self.e.lock:
+            q.radius *= far / n
+            q.place(C + d * far, along * (.5 * far) ** 2 + (np.eye(3) - along) * (20 + .15 * a * far) ** 2)
 
     def _take_back(self, r):
         for i, q in list(self.e.rocks.items()):
@@ -191,7 +216,7 @@ class Ledger:
         self.launches = [t for t in self.launches if r["t"] - t <= FLIGHT[1]]
         best = None
         for t in L:                                              # usually one
-            hit = self.aimed(t)
+            hit = self.aimed(t, r["t"] - t)
             if hit is None:
                 continue
             i, conf, dist = hit
@@ -205,6 +230,7 @@ class Ledger:
             self.pending.append((t, r))
         else:
             t = best[1]
+            self._bring_near(self.e.rocks[best[2]], t, r)
             self._give(best[2], r, best[3])
         if t in self.launches:
             self.launches.remove(t)
@@ -214,8 +240,9 @@ class Ledger:
         self.landed(force)
         for p in self.pending[:]:
             t, r = p
-            hit = self.aimed(t)
+            hit = self.aimed(t, r["t"] - t)
             if hit is not None:
+                self._bring_near(self.e.rocks[hit[0]], t, r)
                 self._give(hit[0], r, hit[1])
             elif force or self.e.t - r["t"] > 12:
                 if not self._stand_in(t, r) and self.e.t - r["t"] < 60 and not force:
@@ -235,8 +262,8 @@ class Ledger:
     def _shots(self, t):
         return [p for p in self.e.pose_log if t - 0.6 <= p[0] <= t + 1.4 and p[2] is not None]
 
-    def aimed(self, t):
-        """(rock id, confidence, distance) the ship pointed at when the limpet left, or None."""
+    def aimed(self, t, flight=20.0):
+        """(rock id, confidence, distance) the ship pointed at when the limpet left, or None. flight: how long it flew."""
         L = self._shots(t)
         ids = [i for i, q in self.e.rocks.items() if q.visible and not q.gone]
         if not L or not ids:
@@ -250,7 +277,10 @@ class Ledger:
             f = self.e.ringR(tt, R)[:, 2]
             off = np.arccos(np.clip(v @ f / n, -1, 1)) / np.arctan(rad / np.maximum(n, 1))      # in units of the rock's own radius
             score += np.clip(1.6 - off, 0, 1) / len(L)
-        score *= dist < 6000
+        C = L[len(L) // 2][2]                                    # too far for the limpet, unless its distance is hardly known
+        d = (X - C) / np.maximum(np.linalg.norm(X - C, axis=1), 1)[:, None]
+        deep = np.sqrt([x @ self.e.rocks[i].spread() @ x for x, i in zip(d, ids)])
+        score *= dist - 2 * deep < REACH * (flight + 1) + 200
         if score.max() < 0.25:
             return None
         c = np.flatnonzero(score > 0.5 * score.max())

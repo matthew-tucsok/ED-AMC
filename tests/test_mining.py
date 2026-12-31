@@ -164,3 +164,16 @@ def test_every_language_gives_the_same_names():
     assert place("$MULTIPLAYER_SCENARIO79_TITLE;", "Ressourcenabbaugebiet [Gefährlich]") == "Resource Extraction Site [Hazardous]"
     assert place("$SAA_RingHotspot:#type=$Platinum_name;;", "Platin-Hotspot") == "Platinum Hotspot" and place("$SAA_RingHotspot:#type=$Opal_name;;") == "Void Opal Hotspot"
     assert place("$SAA_RingHotspot:#type=$New_name;;", "New Hotspot") == "New Hotspot" and place("Jameson Memorial") == "Jameson Memorial"
+
+
+def test_a_limpet_cannot_have_flown_further_than_its_time_allows():
+    """From a real flight: a rock seen once, taken to be 7.9 km away and so 5.6 km across; the limpet took 10 s."""
+    def shoot(E, s=10):
+        fly(E, 3); E.ledger.event(ev("LaunchDrone", E.t, Type="Prospector")); fly(E, s); E.ledger.event(prospect_event(E.t, Uraninite=9.1))
+    E = engine([((0, 0, 7930), 2821)]); q = E.rocks[1]; q.place(q.X, np.diag([200.0 ** 2, 200.0 ** 2, 2950.0 ** 2])); w = q.radius / q.X[2]
+    shoot(E); assert q.prospects and 900 < q.X[2] < 2500 and 300 < q.radius <= 600 and abs(q.radius / q.X[2] / w - 1) < .01 and not q.solid
+    E = engine([((0, 0, 7930), 300)]); shoot(E); fly(E, 20); E.ledger.retry()                       # its distance is well known: then it was another rock, not mapped yet
+    assert not E.rocks[1].prospects and E.rocks[1].X[2] == 7930 and [q.stand_in for q in E.rocks.values() if q.prospects] == [True]
+    E = engine([((0, 0, 1500), 300)]); shoot(E); assert E.rocks[1].prospects and E.rocks[1].X[2] == 1500 and E.rocks[1].radius == 300      # nothing wrong with this one
+    E = engine([((0, 0, 1500), 300)]); shoot(E); r = E.rocks[1].prospects[0]
+    assert E.ledger._reached(r, np.array([0, 0, 1200.])) and not E.ledger._reached(r, np.array([0, 0, 5000.]))

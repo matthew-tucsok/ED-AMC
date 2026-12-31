@@ -1433,7 +1433,7 @@ class Engine:
                 continue
             t = self.t if q.when is None else q.when
             M = rot(-self.w * (t - self.t0))
-            out.append(dict(id=i, X=r1(M @ q.X), cov=r4((M @ q.spread() @ M.T)[np.triu_indices(3)]), when=round(t, 1), seen=round(max(q.seen, t), 1), r=round(float(q.radius), 1), n=int(q.n_obs),
+            out.append(dict(id=i, X=r1(M @ q.X), cov=r4((M @ q.spread() @ M.T)[np.triu_indices(3)]), when=round(t, 1), seen=round(max(q.seen, t), 1), r=round(float(q.radius if q.solid else min(q.radius, 600)), 1), n=int(q.n_obs),
                             rough=bool(q.stand_in or not q.solid), same=q.db,
                             prospects=[{k: p[k] for k in ("uid", "t", "materials", "content", "core", "remaining", "confidence")} for p in pr],
                             mined=[dict({k: m[k] for k in ("uid", "t0", "t1", "kind", "tons")}, what=dict(m.get("what", {}))) for m in mi]))

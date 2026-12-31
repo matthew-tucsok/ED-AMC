@@ -85,8 +85,9 @@ How far along a route you are stays on your PC (`route.json`).
 
 ## The ship on the map page
 
-While you have the map page open, and only then, the answer to `GET /v1/desk` has `watched: true`. ED-AMC then sends `POST /v1/here` `{site, X, to}` every 2 seconds: the place, where your ship is in its frame, and where its nose points.
-It stops when an answer says `watched: false`, which happens 20 seconds after the page was closed or hidden. The server keeps only the last one, in memory, for that page. No other player gets it and it is never written down.
+While you have the map page open, or another player at the same site has, and only then, the answer to `GET /v1/desk` has `watched: true`. ED-AMC then sends `POST /v1/here` `{site, X, to}` every 2 seconds: the place, where your ship is in its frame, and where its nose points.
+It stops when an answer says `watched: false`, which happens 20 seconds after the page was closed or hidden. The server keeps only the last one, in memory, and never writes it down.
+Your page gets your ship, and the ships of other players who are at the same site while you are there, without player ID or alias. They see yours in the same way. The server decides who is at a site by the flights it has recognised. Nobody sees ships at a site he is not at.
 
 ## The rest
 

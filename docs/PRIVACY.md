@@ -1,6 +1,6 @@
 # Privacy Policy
 
-Effective December 30, 2026
+Effective December 31, 2026
 
 This policy explains what information ED-AMC collects, how it is used and the choices you have. It covers the ED-AMC application, the shared map service and the website at `ed-amc.bytedock.net`.
 
@@ -16,7 +16,7 @@ The application works only while connected to our server, because the map is bui
 |---|---|
 | Random player ID and, if you set one, an alias | To identify your account without your real name |
 | Flight data: star system, ring, site, times, your ship's path, asteroids detected, prospected and mined, asteroid outlines and star directions | To build and improve the shared map |
-| Live position: your ship's position and heading at a site, sent only while you have the map page open | To show your ship on your own map. Only you can see it, and it is not stored |
+| Live position: your ship's position and heading at a site, sent only while you, or another user at the same site, have the map page open | To show your ship on your map and to other users at the same site. It is not stored |
 | Preferences: the minerals you look for and your last planned route | To sync the website with the application |
 | Leaderboard choice, if you join | To show your alias and totals on the leaderboard |
 | Account activity: creation date, last use and dates devices were added | To maintain accounts and remove inactive ones |
@@ -42,6 +42,8 @@ We use one strictly necessary cookie, which keeps you signed in. We do not use a
 
 Other users can see asteroids, their contents and when they were mined, to the nearest hour and after a delay of at least 15 minutes. They cannot see who contributed the data.
 
+Users who are flying at the same site as you can also see your ship's live position and heading on the map page, and you can see theirs. Your alias and player ID are not shown. Your live position is not shown to users who are not at that site.
+
 The leaderboard is optional. If you join it on the website, other signed-in users can see your alias and your totals: asteroids mapped and prospected, tonnes mined and sites discovered, for all time and for the last 7 and 30 days. It does not show where or when you fly. You can leave at any time on the same page.
 
 We use Cloudflare, Inc. to deliver and protect the service and to forward email. Cloudflare processes your IP address and the traffic passing through its network on our behalf, under its [data processing addendum](https://www.cloudflare.com/cloudflare-customer-dpa/) and [privacy policy](https://www.cloudflare.com/privacypolicy/).
@@ -52,7 +54,7 @@ We do not sell personal information or use it for advertising. We may disclose i
 
 ## Legal bases
 
-If the GDPR applies to you, we process account information, flight data and preferences because they are necessary to provide the service you agreed to (Article 6(1)(b)), aliases and leaderboard entries based on your consent (Article 6(1)(a)), and IP addresses, application versions, access logs and data quality statistics based on our legitimate interest in keeping the service secure and the map accurate (Article 6(1)(f)). We answer emails on the same legitimate interest basis. We do not make automated decisions that have legal or similarly significant effects.
+If the GDPR applies to you, we process account information, flight data, live position and preferences because they are necessary to provide the service you agreed to (Article 6(1)(b)), aliases and leaderboard entries based on your consent (Article 6(1)(a)), and IP addresses, application versions, access logs and data quality statistics based on our legitimate interest in keeping the service secure and the map accurate (Article 6(1)(f)). We answer emails on the same legitimate interest basis. We do not make automated decisions that have legal or similarly significant effects.
 
 ## Where information is stored
 

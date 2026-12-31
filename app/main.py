@@ -38,7 +38,8 @@ def agree(cfg, server=None):
     m = QMessageBox(QMessageBox.Information, "ED-AMC", "<b>ED-AMC uses a shared map</b>")
     m.setInformativeText("All players build the map together, so ED-AMC works only while it is connected to the map server and sends what you map.<br><br>"
                          f"<b>It sends to {url}:</b><ul><li>your star system, ring and mining site, and when you were there</li><li>the asteroids you see, prospect and mine</li>"
-                         "<li>your ship's path among them, and outlines of asteroids as numbers</li><li>the minerals you look for</li></ul>"
+                         "<li>your ship's path among them, and outlines of asteroids as numbers</li>"
+                         "<li>your ship's live position, which other players see only while they are at the same site, without your name</li><li>the minerals you look for</li></ul>"
                          "It never sends your commander name or screenshots. Your data is stored under a random player ID. You can download or delete it at any time under Account in the tray menu.<br><br>"
                          f"By choosing <b>Agree and continue</b>, you accept the <a href='{url}/terms'>Terms of Service</a> and the <a href='{url}/privacy'>Privacy Policy</a>.")
     yes = m.addButton("Agree and continue", QMessageBox.AcceptRole); no = m.addButton("Quit", QMessageBox.RejectRole)

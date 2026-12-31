@@ -190,3 +190,24 @@ def test_tons_are_counted_by_mineral():
     for n in ("Low Temperature Diamonds", "Gold", "Low Temperature Diamonds"):
         m.refined(100.0, n, {"Low Temperature Diamonds": "$LowTemperatureDiamond_Name;"}.get(n, n))
     assert r.mined[0]["tons"] == 3 and r.mined[0]["what"] == {"Low Temperature Diamonds": 2, "Gold": 1}
+
+
+def test_the_ship_is_told_only_while_the_map_page_is_open(home, monkeypatch):
+    import app.desk
+    monkeypatch.setattr(app.desk, "TELL", .02)
+    turn = np.array([[0., -1, 0], [1, 0, 0], [0, 0, 1]])
+    S, L, told = Server({"Gold": 7.0}), flying(C=(100, 20, 3), Q=turn), []; open_ = {"n": 0}
+    ask = S.desk; S.desk = lambda **k: dict(ask(**k), **({"watched": True} if open_["n"] else {}))
+
+    def here(site, X, to):
+        told.append((site, X, to)); open_["n"] -= 1; return open_["n"] > 0
+    S.here = here; d = Desk(S, cfg(wanted={"Gold": 7.0}), L); d.start()
+    assert until(lambda: d.open); time.sleep(.1); assert not told
+    open_["n"] = 3; d.wake.set(); assert until(lambda: len(told) == 3); time.sleep(.1); assert len(told) == 3 and not d.watched
+    site, X, to = told[0]; assert site == "s" and np.allclose(X, turn @ [100, 20, 3], atol=.1) and abs(np.linalg.norm(to) - 1) < 1e-3
+    q = np.array([400.0, 50.0, 900.0]); V = L.view(time.time()); at = (turn.T @ q - V["C"]) @ V["T"]                     # a rock of the map, seen from the ship as the route draws it
+    assert abs((q - turn @ [100, 20, 3]) @ to - at[2]) < 1                                                              # agrees with the way the nose points
+    L.state["place"] = None; assert L.where(time.time()) is None
+    open_["n"] = 2; d.wake.set(); assert until(lambda: d.watched); time.sleep(.1); assert len(told) == 3                 # nothing to tell yet
+    S.here = lambda *a: (_ for _ in ()).throw(Offline("away")); L.state["place"] = "s"; assert until(lambda: not d.watched); assert d.open
+    d.close(); d.join(2); assert not d.is_alive()

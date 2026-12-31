@@ -261,6 +261,10 @@ class Link:
         """dict(wanted={mineral: least percent} or None, route or None), after changing one of them if asked to."""
         return self.ask("POST", "/v1/desk", change) if change else self.ask("GET", "/v1/desk")
 
+    def here(self, site, X, to):
+        """Tell the player's own map page, which is open, where the ship is. True as long as it goes on looking."""
+        return self.ask("POST", "/v1/here", dict(site=site, X=X, to=to)).get("watched") is True
+
     def website(self):
         """The address of the map website, signed in: it works once, for two minutes."""
         p = self.ask("POST", "/v1/account/ticket")["path"]

@@ -16,6 +16,7 @@ The application works only while connected to our server, because the map is bui
 |---|---|
 | Random player ID and, if you set one, an alias | To identify your account without your real name |
 | Flight data: star system, ring, site, times, your ship's path, asteroids detected, prospected and mined, asteroid outlines and star directions | To build and improve the shared map |
+| Live position: your ship's position and heading at a site, sent only while you have the map page open | To show your ship on your own map. Only you can see it, and it is not stored |
 | Preferences: the minerals you look for and your last planned route | To sync the website with the application |
 | Leaderboard choice, if you join | To show your alias and totals on the leaderboard |
 | Account activity: creation date, last use and dates devices were added | To maintain accounts and remove inactive ones |

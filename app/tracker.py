@@ -166,6 +166,15 @@ class Live(threading.Thread):
             e = vector((a[1] @ rot(w * (t - a[0]) / (b[0] - a[0]))).T @ Q)
             self.off.append((float(np.degrees(np.linalg.norm(w))) / (b[0] - a[0]), float(np.hypot(e[0], e[1]) * F)))
 
+    def where(self, now):
+        """(place, position, direction of the nose) of the ship in the frame of the site on the server's map, or None while any of it is unknown."""
+        s = self.state
+        with self.lock:
+            t, R = self.head.t, None if self.head.t is None else self.head.at(now)
+        if s.get("C") is None or R is None or not s.get("in_ring") or now - t > 1.5 or s.get("att") == "lost" or not s.get("place") or s.get("Q") is None or s.get("sd", 1e4) > 500:
+            return None
+        return s["place"], s["Q"] @ (s["C"] + s["V"] * min(now - s["t"], 1.0)), s["Q"] @ rot(s["w"] * (now - s["t0"])) @ R[:, 2]
+
     def view(self, now):
         """Where the mapped rocks are on screen at time `now`: dict with camera-frame vectors, or None if attitude is unknown.
         `state` is what it was worked out from: self.state may be a newer one by the time the caller looks."""

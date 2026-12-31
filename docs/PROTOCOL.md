@@ -83,6 +83,11 @@ Shared between the website and the game. While ED-AMC runs, it asks `GET /v1/des
 A route has `id`, `t` when it was made, `site`, `name`, and `stops`: the `uid` of each rock, its place `X` in the frame of the site and its radius `r`. The website makes it from rocks you may see there anyway.
 How far along a route you are stays on your PC (`route.json`).
 
+## The ship on the map page
+
+While you have the map page open, and only then, the answer to `GET /v1/desk` has `watched: true`. ED-AMC then sends `POST /v1/here` `{site, X, to}` every 2 seconds: the place, where your ship is in its frame, and where its nose points.
+It stops when an answer says `watched: false`, which happens 20 seconds after the page was closed or hidden. The server keeps only the last one, in memory, for that page. No other player gets it and it is never written down.
+
 ## The rest
 
 `GET /v1/sites` lists the places you helped to map, `GET /v1/site/<id>` gives the rocks of one of them. `GET /health` says whether the server runs, which version of ED-AMC is the newest (`client`), and the SHA-256 checksum of its installer (`sha256`).
